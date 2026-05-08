@@ -211,7 +211,7 @@ class ChatListWidget(QListWidget):
 
     def addChatItem(self, text, align_right=False, bg_color="#3498db", icon=None):
         if self.last_processing_item:
-            self.removeItemWidget(self.last_processing_item)
+            self.removeWidget(self.last_processing_item)
 
         # Create list item
         item = QListWidgetItem(self)
@@ -245,8 +245,7 @@ class ChatListWidget(QListWidget):
         item = QListWidgetItem(self)
         processing = ProcessingWidget()
 
-        processing.remove_requested.connect(
-            lambda item: self.removeItemWidget(item))
+        processing.remove_requested.connect(self.removeWidget)
 
         self.last_processing_item = processing
 
@@ -257,12 +256,14 @@ class ChatListWidget(QListWidget):
 
         return item
 
-    def removeItemWidget(self, item: QWidget):
+    def removeWidget(self, widget: QWidget):
+        """Remove the QListWidgetItem hosting *widget* from the list.
 
-        # find the QListWidgetItem for the QWidget
-        # and remove it from the list
+        Distinct from QListWidget.removeItemWidget, which only unsets the
+        widget but leaves the item in place.
+        """
         for i in range(self.count()):
-            if self.itemWidget(self.item(i)) == item:
+            if self.itemWidget(self.item(i)) is widget:
                 self.takeItem(i)
                 break
 
