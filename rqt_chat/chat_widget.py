@@ -123,6 +123,7 @@ class ChatWidget(QWidget):
         self.speaker_list_pub.publish(IdsList(ids=[SPEAKER_NAME]))
         live_speech = LiveSpeech()
         live_speech.final = msg
+        live_speech.confidence = 1.0
         QTimer.singleShot(500, lambda: self.speech_pub.publish(live_speech))
 
         # Add "Processing..." message
