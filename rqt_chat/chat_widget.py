@@ -73,7 +73,7 @@ class ChatWidget(QWidget):
         self.tabs.tabCloseRequested.connect(self._on_tab_close_requested)
         self.verticalLayout.addWidget(self.tabs)
 
-        new_tab_btn = QPushButton(QIcon.fromTheme('list-add'), '+', self.tabs)
+        new_tab_btn = QPushButton(QIcon.fromTheme('list-add'), '', self.tabs)
         new_tab_btn.setFlat(True)
         new_tab_btn.setToolTip('New conversation')
         new_tab_btn.clicked.connect(self._on_new_tab_clicked)
