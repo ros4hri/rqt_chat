@@ -18,7 +18,7 @@ import time
 from ament_index_python import get_resource
 from python_qt_binding import loadUi
 from python_qt_binding.QtGui import QIcon
-from python_qt_binding.QtCore import pyqtSignal
+from python_qt_binding.QtCore import QTimer, pyqtSignal
 from python_qt_binding.QtWidgets import QWidget
 from rclpy.action import ActionServer
 from rclpy.qos import QoSProfile, QoSDurabilityPolicy
@@ -118,12 +118,13 @@ class ChatWidget(QWidget):
         # Add user message
         self.user_input(msg)
 
-        # Publish user input
+        # Announce the speaker first, then publish the speech after a short
+        # delay so subscribers have time to react. Using QTimer instead of
+        # time.sleep keeps the GUI responsive.
+        self.speaker_list_pub.publish(IdsList(ids=[SPEAKER_NAME]))
         live_speech = LiveSpeech()
         live_speech.final = msg
-        self.speaker_list_pub.publish(IdsList(ids=[SPEAKER_NAME]))
-        time.sleep(0.5)
-        self.speech_pub.publish(live_speech)
+        QTimer.singleShot(500, lambda: self.speech_pub.publish(live_speech))
 
         # Add "Processing..." message
         self.msgHistory.addProcessingItem()
