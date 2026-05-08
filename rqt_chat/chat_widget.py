@@ -1,4 +1,5 @@
 # Copyright 2024 pal-robotics
+# Copyright 2026 IIIA-CSIC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,8 +14,6 @@
 # limitations under the License.
 
 from pathlib import Path
-import queue
-import threading
 import time
 from ament_index_python import get_resource
 from python_qt_binding import loadUi
@@ -36,24 +35,17 @@ PKG_PATH = Path(get_resource('packages', 'rqt_chat')[1])
 RESOURCE_PATH = PKG_PATH / 'share' / 'rqt_chat' / 'resource'
 
 
-class AsyncMsg:
-
-    def __init__(self, type=None, data=None):
-        self.type = type
-        self.data = data
-
-
 class ChatWidget(QWidget):
-    # Signal for thread-safe message addition
-    msg_received = pyqtSignal(AsyncMsg)
+    # Cross-thread signals: ROS callbacks run in the rclpy executor thread
+    # and emit these; Qt's queued connection delivers them on the GUI thread.
+    intent_received = pyqtSignal(Intent)
+    robot_msg_received = pyqtSignal(str)
 
     def __init__(self, node, plugin):
         super(ChatWidget, self).__init__()
 
         self._node = node
         self._plugin = plugin
-        self.msgQueue = queue.Queue()
-        self.update_thread_running = True
 
         # Load UI file
         ui_file = RESOURCE_PATH / 'chat.ui'
@@ -78,7 +70,9 @@ class ChatWidget(QWidget):
         # connect the sendBtn button to the send method
         self.sendBtn.clicked.connect(self.on_send)
         self.userInput.returnPressed.connect(self.on_send)
-        self.msg_received.connect(self.add_remote_msg)
+        # Cross-thread delivery: ROS callbacks emit; handlers run on the GUI thread.
+        self.intent_received.connect(self._on_intent_received)
+        self.robot_msg_received.connect(self._on_robot_msg_received)
 
         # connect the showIntentsCheckbox to the toggle_intents method
         self.showIntentsCheckbox.stateChanged.connect(
@@ -96,12 +90,13 @@ class ChatWidget(QWidget):
 
         self.intents_sub = self._node.create_subscription(
             Intent, "/intents",
-            self.on_intent, 1)
+            self._on_intent_msg, 1)
         self._action_server = ActionServer(
             self._node, TTS, '/tts_engine/tts', self._say_cb)
 
-        self.update_thread = threading.Thread(target=self.update_msg_list)
-        self.update_thread.start()
+    # Trampoline so rclpy can introspect the signature; pyqtSignal.emit cannot.
+    def _on_intent_msg(self, msg):
+        self.intent_received.emit(msg)
 
     def user_input(self, msg):
         self.msgHistory.addChatItem(
@@ -109,24 +104,14 @@ class ChatWidget(QWidget):
 
         self.msgHistory.scrollToBottom()
 
-    def on_intent(self, msg):
-        self.msgQueue.put(AsyncMsg(type="Intent", data=msg))
-
-    def add_remote_msg(self, msg):
-        if msg.type == "Intent":
-            self.msgHistory.addIntentItem(msg.data)
-        elif msg.type == "Robot":
-            self.msgHistory.addChatItem(
-                msg.data, align_right=False, bg_color=self.robot_color, icon=self.robotIcon)
-        else:
-            self._node.get_logger().warn(f"Unknown message type: {msg.type}")
-
+    def _on_intent_received(self, msg):
+        self.msgHistory.addIntentItem(msg)
         self.msgHistory.scrollToBottom()
 
-    def update_msg_list(self):
-        while self.update_thread_running:
-            msg = self.msgQueue.get()
-            self.msg_received.emit(msg)
+    def _on_robot_msg_received(self, text):
+        self.msgHistory.addChatItem(
+            text, align_right=False, bg_color=self.robot_color, icon=self.robotIcon)
+        self.msgHistory.scrollToBottom()
 
     def on_send(self, flags=None):
         # Capture user input
@@ -152,7 +137,7 @@ class ChatWidget(QWidget):
 
         # Process robot response
         txt = goal_handle.request.input
-        self.msgQueue.put(AsyncMsg(type="Robot", data=txt))
+        self.robot_msg_received.emit(txt)
 
         for word in txt.split():
             feedback = TTS.Feedback()
@@ -167,9 +152,3 @@ class ChatWidget(QWidget):
         result = TTS.Result()
         result.error_msg = ""
         return result
-
-    def closeEvent(self, event):
-        # Clean up background thread
-        self.update_thread_running = False
-        self.update_thread.join()
-        super(ChatWidget, self).closeEvent(event)
