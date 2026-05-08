@@ -14,6 +14,7 @@
 # limitations under the License.
 
 from pathlib import Path
+import re
 import time
 
 from ament_index_python import get_resource
@@ -21,7 +22,14 @@ from hri_actions_msgs.msg import Intent
 from hri_msgs.msg import IdsList
 from python_qt_binding import loadUi
 from python_qt_binding.QtCore import pyqtSignal
-from python_qt_binding.QtWidgets import QTabWidget, QWidget
+from python_qt_binding.QtGui import QIcon
+from python_qt_binding.QtWidgets import (
+    QInputDialog,
+    QMessageBox,
+    QPushButton,
+    QTabWidget,
+    QWidget,
+)
 from rclpy.action import ActionServer
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile
 from tts_msgs.action import TTS
@@ -29,6 +37,9 @@ from tts_msgs.action import TTS
 from .chat_pane import ChatPane
 
 DEFAULT_SPEAKER_NAME = 'anonymous_speaker'
+
+# ROS topic-name fragment: must start with a letter, then letters/digits/underscores.
+_VALID_SPEAKER_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_]*$')
 
 PKG_PATH = Path(get_resource('packages', 'rqt_chat')[1])
 RESOURCE_PATH = PKG_PATH / 'share' / 'rqt_chat' / 'resource'
@@ -57,6 +68,12 @@ class ChatWidget(QWidget):
 
         self.tabs = QTabWidget(self)
         self.verticalLayout.addWidget(self.tabs)
+
+        new_tab_btn = QPushButton(QIcon.fromTheme('list-add'), '+', self.tabs)
+        new_tab_btn.setFlat(True)
+        new_tab_btn.setToolTip('New conversation')
+        new_tab_btn.clicked.connect(self._on_new_tab_clicked)
+        self.tabs.setCornerWidget(new_tab_btn)
 
         self.intent_received.connect(self._on_intent_received)
         self.robot_msg_received.connect(self._on_robot_msg_received)
@@ -91,6 +108,46 @@ class ChatWidget(QWidget):
     def _publish_speaker_list(self):
         ids = [p.speaker_id for p in self._all_panes()]
         self.speaker_list_pub.publish(IdsList(ids=ids))
+
+    def _existing_speaker_ids(self):
+        return {p.speaker_id for p in self._all_panes()}
+
+    def _validate_speaker_id(self, candidate, *, exclude=None):
+        """
+        Return None if *candidate* is a usable speaker_id, else an error string.
+
+        *exclude* is a name to skip during the duplicate check (so renaming
+        a tab to its current name is allowed).
+        """
+        if not candidate:
+            return 'Name cannot be empty.'
+        if not _VALID_SPEAKER_RE.match(candidate):
+            return ('Name must start with a letter and contain only letters, '
+                    'digits, and underscores.')
+        if candidate in self._existing_speaker_ids() - {exclude}:
+            return f"A tab named '{candidate}' already exists."
+        return None
+
+    def _prompt_for_speaker_id(self, title, prompt, initial='', *, exclude=None):
+        """Loop a QInputDialog until the user enters a valid name or cancels."""
+        while True:
+            text, ok = QInputDialog.getText(self, title, prompt, text=initial)
+            if not ok:
+                return None
+            text = text.strip()
+            err = self._validate_speaker_id(text, exclude=exclude)
+            if err is None:
+                return text
+            QMessageBox.warning(self, 'Invalid name', err)
+            initial = text
+
+    def _on_new_tab_clicked(self):
+        name = self._prompt_for_speaker_id(
+            'New conversation', 'Speaker name:')
+        if name is None:
+            return
+        self._add_pane(name)
+        self._publish_speaker_list()
 
     # ---- Routing ---------------------------------------------------------
 
