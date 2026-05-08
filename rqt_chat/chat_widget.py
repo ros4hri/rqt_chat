@@ -28,6 +28,7 @@ from python_qt_binding.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
+    QTabBar,
     QTabWidget,
     QWidget,
 )
@@ -61,13 +62,15 @@ class ChatWidget(QWidget):
         self._init_ui()
         self._init_ros()
 
-        self._add_pane(DEFAULT_SPEAKER_NAME)
+        self._add_pane(DEFAULT_SPEAKER_NAME, closable=False)
         self._publish_speaker_list()
 
     def _init_ui(self):
         loadUi(str(RESOURCE_PATH / 'chat.ui'), self)
 
         self.tabs = QTabWidget(self)
+        self.tabs.setTabsClosable(True)
+        self.tabs.tabCloseRequested.connect(self._on_tab_close_requested)
         self.verticalLayout.addWidget(self.tabs)
 
         new_tab_btn = QPushButton(QIcon.fromTheme('list-add'), '+', self.tabs)
@@ -98,10 +101,18 @@ class ChatWidget(QWidget):
 
     # ---- Pane management -------------------------------------------------
 
-    def _add_pane(self, speaker_id):
+    def _add_pane(self, speaker_id, closable=True):
         pane = ChatPane(self._node, speaker_id, RESOURCE_PATH, parent=self)
         index = self.tabs.addTab(pane, speaker_id)
         self.tabs.setCurrentIndex(index)
+        if not closable:
+            # Hide the close button on this tab so the user can't ever end up
+            # with zero conversations.
+            for side in (QTabBar.LeftSide, QTabBar.RightSide):
+                btn = self.tabs.tabBar().tabButton(index, side)
+                if btn is not None:
+                    btn.deleteLater()
+                    self.tabs.tabBar().setTabButton(index, side, None)
         return pane
 
     def _all_panes(self):
@@ -164,6 +175,15 @@ class ChatWidget(QWidget):
         chosen = menu.exec_(tab_bar.mapToGlobal(pos))
         if chosen is rename_action:
             self._rename_tab(index)
+
+    def _on_tab_close_requested(self, index):
+        pane = self.tabs.widget(index)
+        if pane is None:
+            return
+        self.tabs.removeTab(index)
+        pane.shutdown()
+        pane.deleteLater()
+        self._publish_speaker_list()
 
     def _rename_tab(self, index):
         pane = self.tabs.widget(index)
