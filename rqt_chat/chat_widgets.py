@@ -12,12 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import sys
 from pathlib import Path
 
 from python_qt_binding.QtCore import Qt, QRectF, QSize, QTimer, pyqtSignal
 from python_qt_binding.QtGui import QPainter, QColor, QPainterPath, QMovie, QIcon, QFont
-from python_qt_binding.QtWidgets import QApplication, QWidget, QListWidget, \
+from python_qt_binding.QtWidgets import QWidget, QListWidget, \
     QListWidgetItem, QVBoxLayout, QLabel, QHBoxLayout, QSizePolicy
 
 
@@ -59,31 +58,18 @@ class BubbleWidget(QWidget):
         self.align_right = align_right
         self.width_percent = width_percent
 
-        # Create layout
-        self.layout = QHBoxLayout(self)
-        self.layout.setContentsMargins(0, 0, 0, 0)
-        self.layout.setSpacing(0)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
 
-        # Create content widget
         self.content = ContentWidget(text, bg_color)
 
-        # Set up alignment
-        self.updateLayout()
-
-    def updateLayout(self):
-        # Clear existing layout
-        while self.layout.count():
-            item = self.layout.takeAt(0)
-            if item.widget() is not self.content:
-                del item
-
-        # Add content with proper alignment
-        if self.align_right:
-            self.layout.addStretch(1)
-            self.layout.addWidget(self.content)
+        if align_right:
+            layout.addStretch(1)
+            layout.addWidget(self.content)
         else:
-            self.layout.addWidget(self.content)
-            self.layout.addStretch(1)
+            layout.addWidget(self.content)
+            layout.addStretch(1)
 
     def updateContentWidth(self):
         width = int(self.width() * (self.width_percent / 100))
@@ -209,52 +195,31 @@ class ChatListWidget(QListWidget):
             if widget and isinstance(widget, IntentWidget):
                 item.setHidden(not visible)
 
+    def _add_row(self, widget, hidden=False):
+        item = QListWidgetItem(self)
+        item.setSizeHint(QSize(self.viewport().width(), widget.sizeHint().height()))
+        item.setHidden(hidden)
+        self.addItem(item)
+        self.setItemWidget(item, widget)
+        # Re-measure once Qt has laid the widget out.
+        QTimer.singleShot(10, self.updateItemSizes)
+        return item
+
     def addChatItem(self, text, align_right=False, bg_color="#3498db", icon=None):
         if self.last_processing_item:
             self.removeWidget(self.last_processing_item)
-
-        # Create list item
-        item = QListWidgetItem(self)
-        bubble = BubbleWidget(text, align_right, bg_color)
-
-        # Add to list
-        item.setSizeHint(QSize(self.viewport().width(), 50))
-        self.addItem(item)
-        self.setItemWidget(item, bubble)
-
-        # Update size after adding
-        QTimer.singleShot(10, self.updateItemSizes)
-
-        return item
+            self.last_processing_item = None
+        return self._add_row(BubbleWidget(text, align_right, bg_color))
 
     def addIntentItem(self, msg):
-        # Create list item
-        item = QListWidgetItem(self)
-        intent = IntentWidget(msg, self.resource_path)
-
-        # Add to list
-        item.setSizeHint(QSize(self.viewport().width(), 50))
-        item.setHidden(not self.display_intents)
-        self.addItem(item)
-        self.setItemWidget(item, intent)
-
-        return item
+        return self._add_row(
+            IntentWidget(msg, self.resource_path), hidden=not self.display_intents)
 
     def addProcessingItem(self):
-        # Create list item
-        item = QListWidgetItem(self)
         processing = ProcessingWidget(self.resource_path)
-
         processing.remove_requested.connect(self.removeWidget)
-
         self.last_processing_item = processing
-
-        # Add to list
-        item.setSizeHint(QSize(self.viewport().width(), 50))
-        self.addItem(item)
-        self.setItemWidget(item, processing)
-
-        return item
+        return self._add_row(processing)
 
     def removeWidget(self, widget: QWidget):
         """Remove the QListWidgetItem hosting *widget* from the list.
@@ -284,42 +249,3 @@ class ChatListWidget(QListWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.resizeTimer.start(50)
-
-
-if __name__ == '__main__':
-
-    class Intent:
-        def __init__(self, intent, data=None):
-            self.intent = intent
-            self.data = data
-
-    class MainWindow(QWidget):
-        def __init__(self):
-            super().__init__()
-            self.setGeometry(300, 300, 400, 400)
-            self.setWindowTitle('Chat Bubbles Example')
-
-            # Create layout
-            layout = QVBoxLayout(self)
-
-            # Create chat list
-            self.chatList = ChatListWidget()
-            layout.addWidget(self.chatList)
-
-            # Add some test messages
-            messages = [
-                "Short text",
-                "Medium length text that might wrap depending on the width",
-            ]
-
-            for i, msg in enumerate(messages):
-                self.chatList.addChatItem(msg, align_right=(
-                    i % 2 == 1), bg_color="#3498db" if i % 2 == 0 else "#e74c3c")
-                self.chatList.addProcessingItem()
-
-            self.chatList.addIntentItem(Intent("greet"))
-
-    app = QApplication(sys.argv)
-    ex = MainWindow()
-    ex.show()
-    sys.exit(app.exec_())

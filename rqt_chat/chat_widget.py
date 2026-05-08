@@ -17,7 +17,7 @@ from pathlib import Path
 import time
 from ament_index_python import get_resource
 from python_qt_binding import loadUi
-from python_qt_binding.QtGui import QFont, QColor, QIcon
+from python_qt_binding.QtGui import QIcon
 from python_qt_binding.QtCore import pyqtSignal
 from python_qt_binding.QtWidgets import QWidget
 from rclpy.action import ActionServer
@@ -54,18 +54,13 @@ class ChatWidget(QWidget):
         self.msgHistory = ChatListWidget(RESOURCE_PATH)
         self.verticalLayout.insertWidget(0, self.msgHistory)
 
-        # Fonts and Icons
-        self.font = QFont()
-        self.font.setPointSize(12)
-        self.sendIcon = QIcon(str(RESOURCE_PATH / 'send-circle.svg'))
-        self.sendBtn.setIcon(self.sendIcon)
+        # Icons
+        self.sendBtn.setIcon(QIcon(str(RESOURCE_PATH / 'send-circle.svg')))
 
         self.user_color = "#3498db"
         self.userIcon = QIcon(str(RESOURCE_PATH / 'face.svg'))
         self.robot_color = "#373737"
         self.robotIcon = QIcon(str(RESOURCE_PATH / 'robot.svg'))
-
-        self.bgColor = QColor(240, 240, 240)
 
         # connect the sendBtn button to the send method
         self.sendBtn.clicked.connect(self.on_send)
