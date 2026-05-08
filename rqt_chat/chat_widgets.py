@@ -96,7 +96,7 @@ class BubbleWidget(QWidget):
 
 class IntentWidget(QWidget):
 
-    def __init__(self, msg, parent=None):
+    def __init__(self, msg, resource_path, parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WA_TranslucentBackground)
 
@@ -116,7 +116,7 @@ class IntentWidget(QWidget):
         label.setFont(font)
         label.setTextInteractionFlags(Qt.TextSelectableByMouse)
 
-        icon = QIcon(str(ChatListWidget.resource_path / 'intent.svg'))
+        icon = QIcon(str(resource_path / 'intent.svg'))
 
         icon_label = QLabel()
         icon_label.setPixmap(icon.pixmap(24, 24))
@@ -134,7 +134,7 @@ class ProcessingWidget(QWidget):
 
     remove_requested = pyqtSignal(object)
 
-    def __init__(self, parent=None, duration=5000):
+    def __init__(self, resource_path, parent=None, duration=5000):
         super().__init__(parent)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.duration = duration
@@ -147,7 +147,7 @@ class ProcessingWidget(QWidget):
         self.spinner.setAlignment(Qt.AlignCenter)
         self.spinner.setStyleSheet("background-color: transparent;")
 
-        self.movie = QMovie(str(ChatListWidget.resource_path / 'spinner.gif'))
+        self.movie = QMovie(str(resource_path / 'spinner.gif'))
         self.movie.setScaledSize(QSize(60, 40))  # Adjust size as needed
         self.spinner.setMovie(self.movie)
         self.movie.start()
@@ -170,13 +170,13 @@ class ProcessingWidget(QWidget):
 
 class ChatListWidget(QListWidget):
 
-    resource_path = Path(__file__).parent / 'resource'
+    DEFAULT_RESOURCE_PATH = Path(__file__).parent / 'resource'
 
     def __init__(self, resource_path=None, parent=None):
         super().__init__(parent)
 
-        if resource_path:
-            ChatListWidget.resource_path = resource_path
+        self.resource_path = Path(resource_path) if resource_path \
+            else self.DEFAULT_RESOURCE_PATH
 
         self.setSpacing(5)
         self.setStyleSheet("""
@@ -230,7 +230,7 @@ class ChatListWidget(QListWidget):
     def addIntentItem(self, msg):
         # Create list item
         item = QListWidgetItem(self)
-        intent = IntentWidget(msg)
+        intent = IntentWidget(msg, self.resource_path)
 
         # Add to list
         item.setSizeHint(QSize(self.viewport().width(), 50))
@@ -243,7 +243,7 @@ class ChatListWidget(QListWidget):
     def addProcessingItem(self):
         # Create list item
         item = QListWidgetItem(self)
-        processing = ProcessingWidget()
+        processing = ProcessingWidget(self.resource_path)
 
         processing.remove_requested.connect(self.removeWidget)
 
