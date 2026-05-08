@@ -21,10 +21,11 @@ from ament_index_python import get_resource
 from hri_actions_msgs.msg import Intent
 from hri_msgs.msg import IdsList
 from python_qt_binding import loadUi
-from python_qt_binding.QtCore import pyqtSignal
+from python_qt_binding.QtCore import pyqtSignal, Qt
 from python_qt_binding.QtGui import QIcon
 from python_qt_binding.QtWidgets import (
     QInputDialog,
+    QMenu,
     QMessageBox,
     QPushButton,
     QTabWidget,
@@ -74,6 +75,10 @@ class ChatWidget(QWidget):
         new_tab_btn.setToolTip('New conversation')
         new_tab_btn.clicked.connect(self._on_new_tab_clicked)
         self.tabs.setCornerWidget(new_tab_btn)
+
+        tab_bar = self.tabs.tabBar()
+        tab_bar.setContextMenuPolicy(Qt.CustomContextMenu)
+        tab_bar.customContextMenuRequested.connect(self._on_tab_context_menu)
 
         self.intent_received.connect(self._on_intent_received)
         self.robot_msg_received.connect(self._on_robot_msg_received)
@@ -147,6 +152,29 @@ class ChatWidget(QWidget):
         if name is None:
             return
         self._add_pane(name)
+        self._publish_speaker_list()
+
+    def _on_tab_context_menu(self, pos):
+        tab_bar = self.tabs.tabBar()
+        index = tab_bar.tabAt(pos)
+        if index < 0:
+            return
+        menu = QMenu(self)
+        rename_action = menu.addAction('Rename...')
+        chosen = menu.exec_(tab_bar.mapToGlobal(pos))
+        if chosen is rename_action:
+            self._rename_tab(index)
+
+    def _rename_tab(self, index):
+        pane = self.tabs.widget(index)
+        old_name = pane.speaker_id
+        new_name = self._prompt_for_speaker_id(
+            'Rename conversation', 'Speaker name:',
+            initial=old_name, exclude=old_name)
+        if new_name is None or new_name == old_name:
+            return
+        pane.set_speaker_id(new_name)
+        self.tabs.setTabText(index, new_name)
         self._publish_speaker_list()
 
     # ---- Routing ---------------------------------------------------------
