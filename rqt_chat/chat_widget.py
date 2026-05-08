@@ -47,14 +47,15 @@ class ChatWidget(QWidget):
         self._node = node
         self._plugin = plugin
 
-        # Load UI file
-        ui_file = RESOURCE_PATH / 'chat.ui'
-        loadUi(str(ui_file), self)
+        self._init_ui()
+        self._init_ros()
+
+    def _init_ui(self):
+        loadUi(str(RESOURCE_PATH / 'chat.ui'), self)
 
         self.msgHistory = ChatListWidget(RESOURCE_PATH)
         self.verticalLayout.insertWidget(0, self.msgHistory)
 
-        # Icons
         self.sendBtn.setIcon(QIcon(str(RESOURCE_PATH / 'send-circle.svg')))
 
         self.user_color = "#3498db"
@@ -62,19 +63,17 @@ class ChatWidget(QWidget):
         self.robot_color = "#373737"
         self.robotIcon = QIcon(str(RESOURCE_PATH / 'robot.svg'))
 
-        # connect the sendBtn button to the send method
         self.sendBtn.clicked.connect(self.on_send)
         self.userInput.returnPressed.connect(self.on_send)
         # Cross-thread delivery: ROS callbacks emit; handlers run on the GUI thread.
         self.intent_received.connect(self._on_intent_received)
         self.robot_msg_received.connect(self._on_robot_msg_received)
 
-        # connect the showIntentsCheckbox to the toggle_intents method
         self.showIntentsCheckbox.stateChanged.connect(
             self.msgHistory.toggle_intents)
         self.msgHistory.toggle_intents(self.showIntentsCheckbox.isChecked())
 
-        # publish the list of tracked 'voices'
+    def _init_ros(self):
         latching_qos = QoSProfile(
             depth=1,
             durability=QoSDurabilityPolicy.RMW_QOS_POLICY_DURABILITY_TRANSIENT_LOCAL)
