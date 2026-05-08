@@ -18,7 +18,7 @@ import time
 from ament_index_python import get_resource
 from python_qt_binding import loadUi
 from python_qt_binding.QtGui import QIcon
-from python_qt_binding.QtCore import QTimer, pyqtSignal
+from python_qt_binding.QtCore import pyqtSignal, QTimer
 from python_qt_binding.QtWidgets import QWidget
 from rclpy.action import ActionServer
 from rclpy.qos import QoSProfile, QoSDurabilityPolicy
