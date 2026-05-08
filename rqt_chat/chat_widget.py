@@ -21,7 +21,7 @@ from hri_actions_msgs.msg import Intent
 from hri_msgs.msg import IdsList
 from python_qt_binding import loadUi
 from python_qt_binding.QtCore import pyqtSignal
-from python_qt_binding.QtWidgets import QWidget
+from python_qt_binding.QtWidgets import QTabWidget, QWidget
 from rclpy.action import ActionServer
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile
 from tts_msgs.action import TTS
@@ -55,6 +55,9 @@ class ChatWidget(QWidget):
     def _init_ui(self):
         loadUi(str(RESOURCE_PATH / 'chat.ui'), self)
 
+        self.tabs = QTabWidget(self)
+        self.verticalLayout.addWidget(self.tabs)
+
         self.intent_received.connect(self._on_intent_received)
         self.robot_msg_received.connect(self._on_robot_msg_received)
 
@@ -75,16 +78,15 @@ class ChatWidget(QWidget):
 
     def _add_pane(self, speaker_id):
         pane = ChatPane(self._node, speaker_id, RESOURCE_PATH, parent=self)
-        # The chat.ui root has a verticalLayout we drop the pane into.
-        self.verticalLayout.addWidget(pane)
-        self._pane = pane
+        index = self.tabs.addTab(pane, speaker_id)
+        self.tabs.setCurrentIndex(index)
         return pane
 
     def _all_panes(self):
-        return [self._pane]
+        return [self.tabs.widget(i) for i in range(self.tabs.count())]
 
     def _active_pane(self):
-        return self._pane
+        return self.tabs.currentWidget()
 
     def _publish_speaker_list(self):
         ids = [p.speaker_id for p in self._all_panes()]
