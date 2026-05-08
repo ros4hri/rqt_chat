@@ -12,23 +12,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Smoke tests for the standalone chat widgets.
+"""
+Smoke tests for the standalone chat widgets.
 
 These exercise the widget tree without rclpy, so they can run under the
-offscreen Qt platform with no display attached.
+offscreen Qt platform with no display attached. The QT_QPA_PLATFORM
+variable is set by conftest.py before any Qt module is imported.
 """
 
-import os
 import sys
 
 import pytest
 
-# Force a headless Qt platform before any Qt module is imported.
-os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+from python_qt_binding.QtWidgets import QApplication, QLabel
 
-from python_qt_binding.QtWidgets import QApplication  # noqa: E402
-
-from rqt_chat.chat_widgets import (  # noqa: E402
+from rqt_chat.chat_widgets import (
     BubbleWidget,
     ChatListWidget,
     ContentWidget,
@@ -135,7 +133,6 @@ def test_remove_widget_takes_only_the_matching_row(chat_list):
 
 def test_intent_widget_builds_with_intent_and_data(qapp, tmp_path):
     # tmp_path doesn't contain intent.svg; Qt tolerates a missing icon.
-    from python_qt_binding.QtWidgets import QLabel
     w = IntentWidget(FakeIntent('order_drink', 'drink=coffee'), tmp_path)
     label_texts = [child.text() for child in w.findChildren(QLabel) if child.text()]
     assert any('order_drink' in t for t in label_texts)
@@ -143,7 +140,6 @@ def test_intent_widget_builds_with_intent_and_data(qapp, tmp_path):
 
 
 def test_intent_widget_omits_data_line_when_empty(qapp, tmp_path):
-    from python_qt_binding.QtWidgets import QLabel
     w = IntentWidget(FakeIntent('greet', ''), tmp_path)
     label_texts = [child.text() for child in w.findChildren(QLabel) if child.text()]
     assert any('greet' in t for t in label_texts)

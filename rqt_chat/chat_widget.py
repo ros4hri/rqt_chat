@@ -15,21 +15,22 @@
 
 from pathlib import Path
 import time
+
 from ament_index_python import get_resource
+from hri_actions_msgs.msg import Intent
+from hri_msgs.msg import IdsList, LiveSpeech
 from python_qt_binding import loadUi
-from python_qt_binding.QtGui import QIcon
 from python_qt_binding.QtCore import pyqtSignal, QTimer
+from python_qt_binding.QtGui import QIcon
 from python_qt_binding.QtWidgets import QWidget
 from rclpy.action import ActionServer
-from rclpy.qos import QoSProfile, QoSDurabilityPolicy
-from hri_msgs.msg import LiveSpeech, IdsList
-from hri_actions_msgs.msg import Intent
+from rclpy.qos import QoSDurabilityPolicy, QoSProfile
 from tts_msgs.action import TTS
 
 from .chat_widgets import ChatListWidget
 
-SPEAKER_NAME = "anonymous_speaker"
-SPEECH_TOPIC = f"/humans/voices/{SPEAKER_NAME}/speech"
+SPEAKER_NAME = 'anonymous_speaker'
+SPEECH_TOPIC = f'/humans/voices/{SPEAKER_NAME}/speech'
 
 PKG_PATH = Path(get_resource('packages', 'rqt_chat')[1])
 RESOURCE_PATH = PKG_PATH / 'share' / 'rqt_chat' / 'resource'
@@ -58,9 +59,9 @@ class ChatWidget(QWidget):
 
         self.sendBtn.setIcon(QIcon(str(RESOURCE_PATH / 'send-circle.svg')))
 
-        self.user_color = "#3498db"
+        self.user_color = '#3498db'
         self.userIcon = QIcon(str(RESOURCE_PATH / 'face.svg'))
-        self.robot_color = "#373737"
+        self.robot_color = '#373737'
         self.robotIcon = QIcon(str(RESOURCE_PATH / 'robot.svg'))
 
         self.sendBtn.clicked.connect(self.on_send)
@@ -78,12 +79,12 @@ class ChatWidget(QWidget):
             depth=1,
             durability=QoSDurabilityPolicy.RMW_QOS_POLICY_DURABILITY_TRANSIENT_LOCAL)
         self.speaker_list_pub = self._node.create_publisher(
-            IdsList, "/humans/voices/tracked", latching_qos)
+            IdsList, '/humans/voices/tracked', latching_qos)
         self.speech_pub = self._node.create_publisher(
             LiveSpeech, SPEECH_TOPIC, 10)
 
         self.intents_sub = self._node.create_subscription(
-            Intent, "/intents",
+            Intent, '/intents',
             self._on_intent_msg, 1)
         self._action_server = ActionServer(
             self._node, TTS, '/tts_engine/tts', self._say_cb)
@@ -111,7 +112,7 @@ class ChatWidget(QWidget):
         # Capture user input
         msg = self.userInput.text()
         self.userInput.clear()
-        self.userInput.setPlaceholderText("")
+        self.userInput.setPlaceholderText('')
         self.userInput.setFocus()
 
         # Add user message
@@ -139,12 +140,12 @@ class ChatWidget(QWidget):
             feedback = TTS.Feedback()
             feedback.word = word
             goal_handle.publish_feedback(feedback)
-            self._node.get_logger().info(f"Robot saying <{word}>...")
+            self._node.get_logger().info(f'Robot saying <{word}>...')
             time.sleep(0.3)
 
         # Action success
-        self._node.get_logger().info("Robot done speaking!")
+        self._node.get_logger().info('Robot done speaking!')
         goal_handle.succeed()
         result = TTS.Result()
-        result.error_msg = ""
+        result.error_msg = ''
         return result

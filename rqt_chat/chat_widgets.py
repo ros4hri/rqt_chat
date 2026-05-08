@@ -14,14 +14,14 @@
 
 from pathlib import Path
 
-from python_qt_binding.QtCore import Qt, QRectF, QSize, QTimer, pyqtSignal
-from python_qt_binding.QtGui import QPainter, QColor, QPainterPath, QMovie, QIcon, QFont
-from python_qt_binding.QtWidgets import QWidget, QListWidget, \
-    QListWidgetItem, QVBoxLayout, QLabel, QHBoxLayout, QSizePolicy
+from python_qt_binding.QtCore import pyqtSignal, QRectF, QSize, Qt, QTimer
+from python_qt_binding.QtGui import QColor, QFont, QIcon, QMovie, QPainter, QPainterPath
+from python_qt_binding.QtWidgets import QHBoxLayout, QLabel, QListWidget, \
+    QListWidgetItem, QSizePolicy, QVBoxLayout, QWidget
 
 
 class ContentWidget(QWidget):
-    def __init__(self, text, bg_color="#ffffff",  parent=None):
+    def __init__(self, text, bg_color='#ffffff', parent=None):
         super().__init__(parent)
         self.text = text
         self.bg_color = bg_color
@@ -32,7 +32,7 @@ class ContentWidget(QWidget):
 
         self.label = QLabel(self.text)
         self.label.setStyleSheet(
-            "color: white; background-color: transparent;")
+            'color: white; background-color: transparent;')
         self.label.setWordWrap(True)
         self.label.setTextFormat(Qt.TextFormat.RichText)
         self.label.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -52,7 +52,7 @@ class ContentWidget(QWidget):
 
 
 class BubbleWidget(QWidget):
-    def __init__(self, text, align_right=False, bg_color="#ffffff", width_percent=70, parent=None):
+    def __init__(self, text, align_right=False, bg_color='#ffffff', width_percent=70, parent=None):
         super().__init__(parent)
         self.text = text
         self.align_right = align_right
@@ -89,15 +89,15 @@ class IntentWidget(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(2, 2, 2, 2)
 
-        text = f"Intent: [{msg.intent}]"
+        text = f'Intent: [{msg.intent}]'
 
         if msg.data:
-            text += f"\nData: {msg.data}"
+            text += f'\nData: {msg.data}'
 
         label = QLabel(text)
         # use a monospaced font
         font = QFont()
-        font.setFamily("monospace")
+        font.setFamily('monospace')
         font.setPointSize(10)
         label.setFont(font)
         label.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -131,7 +131,7 @@ class ProcessingWidget(QWidget):
 
         self.spinner = QLabel()
         self.spinner.setAlignment(Qt.AlignCenter)
-        self.spinner.setStyleSheet("background-color: transparent;")
+        self.spinner.setStyleSheet('background-color: transparent;')
 
         self.movie = QMovie(str(resource_path / 'spinner.gif'))
         self.movie.setScaledSize(QSize(60, 40))  # Adjust size as needed
@@ -205,7 +205,7 @@ class ChatListWidget(QListWidget):
         QTimer.singleShot(10, self.updateItemSizes)
         return item
 
-    def addChatItem(self, text, align_right=False, bg_color="#3498db", icon=None):
+    def addChatItem(self, text, align_right=False, bg_color='#3498db', icon=None):
         if self.last_processing_item:
             self.removeWidget(self.last_processing_item)
             self.last_processing_item = None
@@ -222,7 +222,8 @@ class ChatListWidget(QListWidget):
         return self._add_row(processing)
 
     def removeWidget(self, widget: QWidget):
-        """Remove the QListWidgetItem hosting *widget* from the list.
+        """
+        Remove the QListWidgetItem hosting *widget* from the list.
 
         Distinct from QListWidget.removeItemWidget, which only unsets the
         widget but leaves the item in place.

@@ -12,22 +12,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Construction smoke test for ChatWidget.
+"""
+Construction smoke test for ChatWidget.
 
 This wires up a real rclpy node so the publishers, subscriptions, and the
 action server actually get created. The point is to catch breakage at the
 ROS-integration boundary that the pure-Qt tests in test_chat_widgets.py
-can't see.
+can't see. QT_QPA_PLATFORM is set by conftest.py before Qt is imported.
 """
 
-import os
 import sys
 
 import pytest
 
-os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-
-from python_qt_binding.QtWidgets import QApplication  # noqa: E402
+from python_qt_binding.QtWidgets import QApplication
 
 
 @pytest.fixture(scope='module')
@@ -50,6 +48,8 @@ class _FakePlugin:
 
 
 def test_chat_widget_builds_and_emits_intents(qapp, ros_node):
+    from hri_actions_msgs.msg import Intent
+
     from rqt_chat.chat_widget import ChatWidget
 
     widget = ChatWidget(ros_node, _FakePlugin())
@@ -63,7 +63,6 @@ def test_chat_widget_builds_and_emits_intents(qapp, ros_node):
 
         # Emitting on the GUI thread runs handlers synchronously
         # (DirectConnection); we get a row for free.
-        from hri_actions_msgs.msg import Intent
         intent = Intent()
         intent.intent = 'greet'
         intent.data = ''
