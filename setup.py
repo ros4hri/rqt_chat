@@ -12,6 +12,7 @@ setup(
         ('share/' + package_name, ['package.xml']),
         ('share/' + package_name, ['plugin.xml']),
         ('share/' + package_name + '/resource', ['resource/chat.ui',
+                                                 'resource/chat_pane.ui',
                                                  'resource/send-circle.svg',
                                                  'resource/robot.svg',
                                                  'resource/face.svg',

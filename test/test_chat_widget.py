@@ -58,16 +58,18 @@ def test_chat_widget_builds_and_emits_intents(qapp, ros_node):
         assert widget.intent_received is not None
         assert widget.robot_msg_received is not None
 
-        # The chat history is reachable and starts empty.
-        assert widget.msgHistory.count() == 0
+        # A default pane exists with an empty history.
+        pane = widget._active_pane()
+        assert pane is not None
+        assert pane.msgHistory.count() == 0
 
         # Emitting on the GUI thread runs handlers synchronously
-        # (DirectConnection); we get a row for free.
+        # (DirectConnection); the row lands in the active pane.
         intent = Intent()
         intent.intent = 'greet'
         intent.data = ''
         widget.intent_received.emit(intent)
         widget.robot_msg_received.emit('hello human')
-        assert widget.msgHistory.count() == 2
+        assert pane.msgHistory.count() == 2
     finally:
         widget.deleteLater()

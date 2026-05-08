@@ -1,0 +1,125 @@
+# Copyright 2026 IIIA-CSIC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""
+ChatPane: a single-conversation widget for one speaker identity.
+
+Each pane owns its own LiveSpeech publisher on
+``/humans/voices/{speaker_id}/speech`` plus the chat history, input field,
+send button, and intents-visibility checkbox. The owning ChatWidget is
+responsible for routing incoming intents and TTS replies to the active
+pane and for keeping the global tracked-speakers list in sync.
+"""
+
+from hri_msgs.msg import LiveSpeech
+from python_qt_binding import loadUi
+from python_qt_binding.QtCore import QTimer
+from python_qt_binding.QtGui import QIcon
+from python_qt_binding.QtWidgets import QWidget
+
+from .chat_widgets import ChatListWidget
+
+
+SPEECH_TOPIC_TEMPLATE = '/humans/voices/{speaker_id}/speech'
+
+
+class ChatPane(QWidget):
+    """One conversation, scoped to a single speaker_id."""
+
+    USER_COLOR = '#3498db'
+    ROBOT_COLOR = '#373737'
+
+    def __init__(self, node, speaker_id, resource_path, parent=None):
+        super().__init__(parent)
+
+        self._node = node
+        self._speaker_id = speaker_id
+        self._resource_path = resource_path
+
+        self._init_ui()
+        self._speech_pub = self._make_speech_publisher(speaker_id)
+
+    @property
+    def speaker_id(self):
+        return self._speaker_id
+
+    def _init_ui(self):
+        loadUi(str(self._resource_path / 'chat_pane.ui'), self)
+
+        self.msgHistory = ChatListWidget(self._resource_path)
+        self.verticalLayout.insertWidget(0, self.msgHistory)
+
+        self.sendBtn.setIcon(QIcon(str(self._resource_path / 'send-circle.svg')))
+        self.userIcon = QIcon(str(self._resource_path / 'face.svg'))
+        self.robotIcon = QIcon(str(self._resource_path / 'robot.svg'))
+
+        self.sendBtn.clicked.connect(self.on_send)
+        self.userInput.returnPressed.connect(self.on_send)
+
+        self.showIntentsCheckbox.stateChanged.connect(
+            self.msgHistory.toggle_intents)
+        self.msgHistory.toggle_intents(self.showIntentsCheckbox.isChecked())
+
+    def _make_speech_publisher(self, speaker_id):
+        return self._node.create_publisher(
+            LiveSpeech, SPEECH_TOPIC_TEMPLATE.format(speaker_id=speaker_id), 10)
+
+    def set_speaker_id(self, new_speaker_id):
+        """
+        Rename the speaker for this pane.
+
+        Tears down the LiveSpeech publisher (whose topic embeds the name)
+        and recreates it on the new topic. The tab-level publisher of the
+        global IdsList is the parent's responsibility.
+        """
+        if new_speaker_id == self._speaker_id:
+            return
+        self._node.destroy_publisher(self._speech_pub)
+        self._speaker_id = new_speaker_id
+        self._speech_pub = self._make_speech_publisher(new_speaker_id)
+
+    def shutdown(self):
+        """Release ROS resources owned by the pane."""
+        self._node.destroy_publisher(self._speech_pub)
+
+    def display_user_msg(self, text):
+        self.msgHistory.addChatItem(
+            text, align_right=True, bg_color=self.USER_COLOR, icon=self.userIcon)
+        self.msgHistory.scrollToBottom()
+
+    def display_intent(self, msg):
+        self.msgHistory.addIntentItem(msg)
+        self.msgHistory.scrollToBottom()
+
+    def display_robot_msg(self, text):
+        self.msgHistory.addChatItem(
+            text, align_right=False, bg_color=self.ROBOT_COLOR, icon=self.robotIcon)
+        self.msgHistory.scrollToBottom()
+
+    def on_send(self, flags=None):
+        msg = self.userInput.text()
+        self.userInput.clear()
+        self.userInput.setPlaceholderText('')
+        self.userInput.setFocus()
+
+        self.display_user_msg(msg)
+
+        live_speech = LiveSpeech()
+        live_speech.final = msg
+        live_speech.confidence = 1.0
+        # QTimer keeps the GUI responsive while we briefly wait for any
+        # subscriber that needs the speaker to be tracked first.
+        QTimer.singleShot(500, lambda: self._speech_pub.publish(live_speech))
+
+        self.msgHistory.addProcessingItem()
