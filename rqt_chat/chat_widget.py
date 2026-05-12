@@ -19,11 +19,12 @@ import time
 
 from ament_index_python import get_resource
 from hri_actions_msgs.msg import Intent
-from hri_msgs.msg import IdsList
+from hri_msgs.msg import Group, IdsList
 from python_qt_binding import loadUi
-from python_qt_binding.QtCore import pyqtSignal, Qt
-from python_qt_binding.QtGui import QIcon
+from python_qt_binding.QtCore import pyqtSignal, QSize, Qt
+from python_qt_binding.QtGui import QColor, QIcon, QPainter, QPixmap
 from python_qt_binding.QtWidgets import (
+    QActionGroup,
     QInputDialog,
     QMenu,
     QMessageBox,
@@ -36,7 +37,7 @@ from rclpy.action import ActionServer
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile
 from tts_msgs.action import TTS
 
-from .chat_pane import ChatPane
+from .chat_pane import ChatPane, GROUP_COLORS, GROUP_IDS
 
 DEFAULT_SPEAKER_NAME = 'anonymous_speaker'
 
@@ -58,6 +59,9 @@ class ChatWidget(QWidget):
 
         self._node = node
         self._plugin = plugin
+
+        # Last-published members per group, for change detection.
+        self._last_published_groups = {gid: [] for gid in GROUP_IDS}
 
         self._init_ui()
         self._init_ros()
@@ -92,6 +96,13 @@ class ChatWidget(QWidget):
             durability=QoSDurabilityPolicy.RMW_QOS_POLICY_DURABILITY_TRANSIENT_LOCAL)
         self.speaker_list_pub = self._node.create_publisher(
             IdsList, '/humans/voices/tracked', latching_qos)
+        # depth=len(GROUP_IDS) so a late TRANSIENT_LOCAL subscriber can
+        # recover the current state of every group from the replayed history.
+        groups_qos = QoSProfile(
+            depth=len(GROUP_IDS),
+            durability=QoSDurabilityPolicy.RMW_QOS_POLICY_DURABILITY_TRANSIENT_LOCAL)
+        self.groups_pub = self._node.create_publisher(
+            Group, '/humans/interactions/groups', groups_qos)
 
         self.intents_sub = self._node.create_subscription(
             Intent, '/intents',
@@ -170,11 +181,36 @@ class ChatWidget(QWidget):
         index = tab_bar.tabAt(pos)
         if index < 0:
             return
+        pane = self.tabs.widget(index)
+
         menu = QMenu(self)
         rename_action = menu.addAction('Rename...')
+        menu.addSeparator()
+
+        # Radio-style: exactly one of {Individual, group_a..group_d} is checked.
+        group_actions = QActionGroup(menu)
+        group_actions.setExclusive(True)
+
+        def _add_group_action(label, group_id):
+            action = menu.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(pane.group_id == group_id)
+            action.setData(group_id)
+            if group_id is not None:
+                action.setIcon(self._color_swatch(QColor(GROUP_COLORS[group_id])))
+            group_actions.addAction(action)
+
+        _add_group_action('Individual chat', None)
+        for gid in GROUP_IDS:
+            _add_group_action(f'Group {gid[-1].upper()}', gid)
+
         chosen = menu.exec_(tab_bar.mapToGlobal(pos))
+        if chosen is None:
+            return
         if chosen is rename_action:
             self._rename_tab(index)
+        elif chosen in group_actions.actions():
+            self._set_pane_group(index, chosen.data())
 
     def _on_tab_close_requested(self, index):
         pane = self.tabs.widget(index)
@@ -184,6 +220,7 @@ class ChatWidget(QWidget):
         pane.shutdown()
         pane.deleteLater()
         self._publish_speaker_list()
+        self._publish_groups()
 
     def _rename_tab(self, index):
         pane = self.tabs.widget(index)
@@ -196,6 +233,60 @@ class ChatWidget(QWidget):
         pane.set_speaker_id(new_name)
         self.tabs.setTabText(index, new_name)
         self._publish_speaker_list()
+        # Rename can change the member list of the group this pane belongs to.
+        if pane.group_id is not None:
+            self._publish_groups()
+
+    # ---- Groups ----------------------------------------------------------
+
+    def _set_pane_group(self, index, group_id):
+        pane = self.tabs.widget(index)
+        if pane.group_id == group_id:
+            return
+        pane.set_group_id(group_id)
+        self._apply_tab_tint(index, group_id)
+        self._publish_groups()
+
+    def _apply_tab_tint(self, index, group_id):
+        tab_bar = self.tabs.tabBar()
+        if group_id is None:
+            tab_bar.setTabTextColor(index, QColor())  # invalid == default
+            tab_bar.setTabIcon(index, QIcon())
+            return
+        color = QColor(GROUP_COLORS[group_id])
+        tab_bar.setTabTextColor(index, color)
+        tab_bar.setTabIcon(index, self._color_swatch(color))
+
+    @staticmethod
+    def _color_swatch(color, size=12):
+        pixmap = QPixmap(QSize(size, size))
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setBrush(color)
+        painter.setPen(Qt.NoPen)
+        painter.drawEllipse(0, 0, size, size)
+        painter.end()
+        return QIcon(pixmap)
+
+    def _current_groups(self):
+        groups = {gid: [] for gid in GROUP_IDS}
+        for pane in self._all_panes():
+            if pane.group_id is not None:
+                groups[pane.group_id].append(pane.speaker_id)
+        return {gid: sorted(members) for gid, members in groups.items()}
+
+    def _publish_groups(self):
+        current = self._current_groups()
+        for gid, members in current.items():
+            if members == self._last_published_groups[gid]:
+                continue
+            msg = Group()
+            msg.header.stamp = self._node.get_clock().now().to_msg()
+            msg.group_id = gid
+            msg.members = members
+            self.groups_pub.publish(msg)
+            self._last_published_groups[gid] = list(members)
 
     # ---- Routing ---------------------------------------------------------
 

@@ -148,3 +148,115 @@ def test_speaker_list_reflects_open_tabs(chat_widget):
     chat_widget._on_tab_close_requested(1)  # close alice
     assert {p.speaker_id for p in chat_widget._all_panes()} == {
         'anonymous_speaker', 'bob'}
+
+
+# ---- Groups --------------------------------------------------------------
+#
+# Most of these inspect ChatWidget's in-memory state (the source of truth that
+# decides what to publish). One end-to-end test additionally subscribes to the
+# topic to confirm the actual ROS publication wiring works.
+
+
+def test_set_pane_group_updates_state_and_tab_tint(chat_widget):
+    from python_qt_binding.QtGui import QColor
+
+    chat_widget._set_pane_group(0, 'group_a')
+    pane = chat_widget._active_pane()
+    assert pane.group_id == 'group_a'
+    color = chat_widget.tabs.tabBar().tabTextColor(0)
+    assert color == QColor('#e74c3c')
+    assert not chat_widget.tabs.tabBar().tabIcon(0).isNull()
+
+
+def test_clearing_group_resets_tab_tint(chat_widget):
+    chat_widget._set_pane_group(0, 'group_b')
+    chat_widget._set_pane_group(0, None)
+    assert chat_widget._active_pane().group_id is None
+    # Invalid QColor == "use the default text color".
+    assert not chat_widget.tabs.tabBar().tabTextColor(0).isValid()
+    assert chat_widget.tabs.tabBar().tabIcon(0).isNull()
+
+
+def test_current_groups_aggregates_members(chat_widget):
+    chat_widget._add_pane('alice')
+    chat_widget._add_pane('bob')
+    chat_widget._set_pane_group(0, 'group_a')  # anonymous_speaker
+    chat_widget._set_pane_group(1, 'group_a')  # alice
+    chat_widget._set_pane_group(2, 'group_b')  # bob
+    groups = chat_widget._current_groups()
+    assert groups['group_a'] == ['alice', 'anonymous_speaker']
+    assert groups['group_b'] == ['bob']
+    assert groups['group_c'] == []
+    assert groups['group_d'] == []
+
+
+def test_set_pane_group_updates_last_published(chat_widget):
+    chat_widget._add_pane('alice')
+    chat_widget._set_pane_group(1, 'group_a')
+    assert chat_widget._last_published_groups['group_a'] == ['alice']
+
+
+def test_clearing_group_publishes_empty(chat_widget):
+    chat_widget._add_pane('alice')
+    chat_widget._set_pane_group(1, 'group_a')
+    chat_widget._set_pane_group(1, None)
+    # Dissolution: the group's last published state is now empty.
+    assert chat_widget._last_published_groups['group_a'] == []
+
+
+def test_publish_groups_dedupes_unchanged(chat_widget):
+    chat_widget._add_pane('alice')
+    chat_widget._set_pane_group(1, 'group_a')
+    snapshot = dict(chat_widget._last_published_groups)
+    # Re-publishing without state change should not touch the state mirror.
+    chat_widget._publish_groups()
+    assert chat_widget._last_published_groups == snapshot
+
+
+def test_rename_propagates_to_group(chat_widget):
+    chat_widget._add_pane('alice')
+    chat_widget._set_pane_group(1, 'group_a')
+    pane = chat_widget._active_pane()
+    pane.set_speaker_id('alice2')
+    chat_widget._publish_groups()
+    assert chat_widget._last_published_groups['group_a'] == ['alice2']
+
+
+def test_close_tab_removes_from_group(chat_widget):
+    chat_widget._add_pane('alice')
+    chat_widget._set_pane_group(1, 'group_a')
+    chat_widget._on_tab_close_requested(1)
+    assert chat_widget._last_published_groups['group_a'] == []
+
+
+def test_set_group_id_rejects_unknown(chat_widget):
+    import pytest
+    pane = chat_widget._active_pane()
+    with pytest.raises(ValueError):
+        pane.set_group_id('group_e')
+
+
+def test_publishes_group_to_ros_topic(chat_widget, ros_node):
+    """End-to-end: subscribe first, then assign group, confirm message lands."""
+    import time
+    import rclpy
+    from hri_msgs.msg import Group
+    from rclpy.qos import QoSDurabilityPolicy, QoSProfile
+
+    received = []
+    qos = QoSProfile(
+        depth=8,
+        durability=QoSDurabilityPolicy.RMW_QOS_POLICY_DURABILITY_TRANSIENT_LOCAL)
+    sub = ros_node.create_subscription(
+        Group, '/humans/interactions/groups',
+        lambda m: received.append((m.group_id, list(m.members))), qos)
+
+    chat_widget._add_pane('alice')
+    chat_widget._set_pane_group(1, 'group_a')
+
+    end = time.monotonic() + 1.0
+    while time.monotonic() < end and ('group_a', ['alice']) not in received:
+        rclpy.spin_once(ros_node, timeout_sec=0.05)
+    ros_node.destroy_subscription(sub)
+
+    assert ('group_a', ['alice']) in received

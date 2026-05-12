@@ -33,6 +33,17 @@ from .chat_widgets import ChatListWidget
 
 SPEECH_TOPIC_TEMPLATE = '/humans/voices/{speaker_id}/speech'
 
+# REP 155 group IDs (lowercased, ROS-friendly).
+GROUP_IDS = ('group_a', 'group_b', 'group_c', 'group_d')
+
+# Tab tint per group. None == 'Individual chat' (no tint).
+GROUP_COLORS = {
+    'group_a': '#e74c3c',
+    'group_b': '#2ecc71',
+    'group_c': '#f39c12',
+    'group_d': '#9b59b6',
+}
+
 
 class ChatPane(QWidget):
     """One conversation, scoped to a single speaker_id."""
@@ -46,6 +57,7 @@ class ChatPane(QWidget):
         self._node = node
         self._speaker_id = speaker_id
         self._resource_path = resource_path
+        self._group_id = None
 
         self._init_ui()
         self._speech_pub = self._make_speech_publisher(speaker_id)
@@ -53,6 +65,15 @@ class ChatPane(QWidget):
     @property
     def speaker_id(self):
         return self._speaker_id
+
+    @property
+    def group_id(self):
+        return self._group_id
+
+    def set_group_id(self, new_group_id):
+        if new_group_id is not None and new_group_id not in GROUP_IDS:
+            raise ValueError(f'unknown group_id: {new_group_id!r}')
+        self._group_id = new_group_id
 
     def _init_ui(self):
         loadUi(str(self._resource_path / 'chat_pane.ui'), self)
