@@ -109,7 +109,7 @@ class ChatWidget(QWidget):
             Intent, '/intents',
             self._on_intent_msg, 1)
         self._action_server = ActionServer(
-            self._node, Say, '/skill/say', self._say_cb,
+            self._node, Say, '/tts/say', self._say_cb,
             goal_callback=self._goal_cb)
 
     # ---- Pane management -------------------------------------------------

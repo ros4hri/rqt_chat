@@ -28,7 +28,7 @@ by publishing the group with an empty member list.
 
 ## Robot speech (Say action)
 
-The plugin exposes a `/skill/say` action server
+The plugin exposes a `/tts/say` skill action server
 (`communication_skills/action/Say`). Incoming utterances are displayed as
 the robot's messages, routed by the action request:
 
