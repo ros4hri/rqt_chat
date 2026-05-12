@@ -116,6 +116,8 @@ class ChatWidget(QWidget):
 
     def _add_pane(self, speaker_id, closable=True):
         pane = ChatPane(self._node, speaker_id, RESOURCE_PATH, parent=self)
+        pane.user_sent.connect(
+            lambda text, source=pane: self._fanout_to_group(source, text))
         index = self.tabs.addTab(pane, speaker_id)
         self.tabs.setCurrentIndex(index)
         if not closable:
@@ -238,6 +240,18 @@ class ChatWidget(QWidget):
         # Rename can change the member list of the group this pane belongs to.
         if pane.group_id is not None:
             self._publish_groups()
+
+    # ---- In-group fan-out -----------------------------------------------
+
+    def _fanout_to_group(self, source_pane, text):
+        """Mirror a user's message into every other pane in the same group."""
+        if source_pane.group_id is None:
+            return
+        for pane in self._all_panes():
+            if pane is source_pane:
+                continue
+            if pane.group_id == source_pane.group_id:
+                pane.display_peer_msg(text, source_pane.speaker_id)
 
     # ---- Groups ----------------------------------------------------------
 

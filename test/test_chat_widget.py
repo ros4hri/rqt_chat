@@ -239,7 +239,11 @@ def test_set_group_id_rejects_unknown(chat_widget):
 
 
 def _msg_count(pane):
-    return pane.msgHistory.count()
+    from rqt_chat.chat_widgets import BubbleWidget
+    history = pane.msgHistory
+    return sum(
+        isinstance(history.itemWidget(history.item(i)), BubbleWidget)
+        for i in range(history.count()))
 
 
 def test_say_routes_to_matching_person(chat_widget):
@@ -336,6 +340,61 @@ def test_say_broadcasts_when_both_fields_empty(chat_widget):
     chat_widget.say_received.emit('hello everyone', '', '')
     for pane in chat_widget._all_panes():
         assert _msg_count(pane) == 1
+
+
+# ---- In-group fan-out ----------------------------------------------------
+
+
+def _peer_bubbles(pane):
+    """Return text of bubbles whose preceding sender header isn't 'you' or 'robot'."""
+    from rqt_chat.chat_widgets import BubbleWidget, SenderLabelWidget
+    bubbles = []
+    last_sender = None
+    for i in range(pane.msgHistory.count()):
+        w = pane.msgHistory.itemWidget(pane.msgHistory.item(i))
+        if isinstance(w, SenderLabelWidget):
+            last_sender = w.sender
+        elif isinstance(w, BubbleWidget):
+            bubbles.append((last_sender, w.content.text))
+    return bubbles
+
+
+def test_message_fans_out_within_group(chat_widget):
+    chat_widget._add_pane('alice')
+    chat_widget._add_pane('bob')
+    chat_widget._set_pane_group(1, 'group_a')  # alice
+    chat_widget._set_pane_group(2, 'group_a')  # bob
+
+    alice = next(p for p in chat_widget._all_panes() if p.speaker_id == 'alice')
+    bob = next(p for p in chat_widget._all_panes() if p.speaker_id == 'bob')
+    alice.user_sent.emit('hello team')
+
+    # Bob's pane received the message tagged as coming from alice.
+    assert ('alice', 'hello team') in _peer_bubbles(bob)
+    # The sender pane is unchanged by the fan-out (its own bubble was added
+    # locally in display_user_msg before the signal fires).
+    assert ('alice', 'hello team') not in _peer_bubbles(alice)
+
+
+def test_no_fanout_when_pane_is_not_in_group(chat_widget):
+    chat_widget._add_pane('alice')
+    chat_widget._add_pane('bob')
+    # Neither is in a group.
+    alice = next(p for p in chat_widget._all_panes() if p.speaker_id == 'alice')
+    bob = next(p for p in chat_widget._all_panes() if p.speaker_id == 'bob')
+    alice.user_sent.emit('private')
+    assert bob.msgHistory.count() == 0
+
+
+def test_no_fanout_across_different_groups(chat_widget):
+    chat_widget._add_pane('alice')
+    chat_widget._add_pane('bob')
+    chat_widget._set_pane_group(1, 'group_a')  # alice
+    chat_widget._set_pane_group(2, 'group_b')  # bob, different group
+    alice = next(p for p in chat_widget._all_panes() if p.speaker_id == 'alice')
+    bob = next(p for p in chat_widget._all_panes() if p.speaker_id == 'bob')
+    alice.user_sent.emit('only group_a')
+    assert bob.msgHistory.count() == 0
 
 
 def test_publishes_group_to_ros_topic(chat_widget, ros_node):

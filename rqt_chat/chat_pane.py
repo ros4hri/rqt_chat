@@ -24,7 +24,7 @@ pane and for keeping the global tracked-speakers list in sync.
 
 from hri_msgs.msg import LiveSpeech
 from python_qt_binding import loadUi
-from python_qt_binding.QtCore import QTimer
+from python_qt_binding.QtCore import pyqtSignal, QTimer
 from python_qt_binding.QtGui import QIcon
 from python_qt_binding.QtWidgets import QWidget
 
@@ -50,6 +50,13 @@ class ChatPane(QWidget):
 
     USER_COLOR = '#3498db'
     ROBOT_COLOR = '#373737'
+    PEER_COLOR = '#27ae60'
+
+    ROBOT_SENDER = 'robot'
+
+    # Emitted on send so the owning ChatWidget can fan the message out to
+    # other panes in the same group.
+    user_sent = pyqtSignal(str)
 
     def __init__(self, node, speaker_id, resource_path, parent=None):
         super().__init__(parent)
@@ -116,7 +123,13 @@ class ChatPane(QWidget):
 
     def display_user_msg(self, text):
         self.msgHistory.addChatItem(
-            text, align_right=True, bg_color=self.USER_COLOR, icon=self.userIcon)
+            text, sender=self._speaker_id, align_right=True,
+            bg_color=self.USER_COLOR, icon=self.userIcon)
+        self.msgHistory.scrollToBottom()
+
+    def display_peer_msg(self, text, sender):
+        self.msgHistory.addChatItem(
+            text, sender=sender, align_right=False, bg_color=self.PEER_COLOR)
         self.msgHistory.scrollToBottom()
 
     def display_intent(self, msg):
@@ -125,7 +138,8 @@ class ChatPane(QWidget):
 
     def display_robot_msg(self, text):
         self.msgHistory.addChatItem(
-            text, align_right=False, bg_color=self.ROBOT_COLOR, icon=self.robotIcon)
+            text, sender=self.ROBOT_SENDER, align_right=False,
+            bg_color=self.ROBOT_COLOR, icon=self.robotIcon)
         self.msgHistory.scrollToBottom()
 
     def on_send(self, flags=None):
@@ -135,6 +149,7 @@ class ChatPane(QWidget):
         self.userInput.setFocus()
 
         self.display_user_msg(msg)
+        self.user_sent.emit(msg)
 
         live_speech = LiveSpeech()
         live_speech.final = msg

@@ -32,6 +32,7 @@ from rqt_chat.chat_widgets import (
     ContentWidget,
     IntentWidget,
     ProcessingWidget,
+    SenderLabelWidget,
 )
 
 
@@ -144,3 +145,43 @@ def test_intent_widget_omits_data_line_when_empty(qapp, tmp_path):
     label_texts = [child.text() for child in w.findChildren(QLabel) if child.text()]
     assert any('greet' in t for t in label_texts)
     assert not any('Data:' in t for t in label_texts)
+
+
+def _rows(chat_list):
+    return [chat_list.itemWidget(chat_list.item(i))
+            for i in range(chat_list.count())]
+
+
+def test_sender_label_shown_on_first_message(chat_list):
+    chat_list.addChatItem('hi', sender='alice', align_right=True)
+    rows = _rows(chat_list)
+    assert len(rows) == 2
+    assert isinstance(rows[0], SenderLabelWidget)
+    assert rows[0].sender == 'alice'
+    assert rows[0].align_right is True
+    assert isinstance(rows[1], BubbleWidget)
+
+
+def test_sender_label_not_repeated_for_same_sender(chat_list):
+    chat_list.addChatItem('hi', sender='alice', align_right=True)
+    chat_list.addChatItem('still me', sender='alice', align_right=True)
+    rows = _rows(chat_list)
+    # One label, two bubbles.
+    assert sum(isinstance(r, SenderLabelWidget) for r in rows) == 1
+    assert sum(isinstance(r, BubbleWidget) for r in rows) == 2
+
+
+def test_sender_label_reappears_when_sender_changes(chat_list):
+    chat_list.addChatItem('hi', sender='alice', align_right=True)
+    chat_list.addChatItem('hello', sender='robot')
+    chat_list.addChatItem('ok', sender='alice', align_right=True)
+    labels = [r.sender for r in _rows(chat_list) if isinstance(r, SenderLabelWidget)]
+    assert labels == ['alice', 'robot', 'alice']
+
+
+def test_addchatitem_without_sender_does_not_add_label(chat_list):
+    # Back-compat: callers that don't pass sender shouldn't get a header row.
+    chat_list.addChatItem('plain')
+    rows = _rows(chat_list)
+    assert len(rows) == 1
+    assert isinstance(rows[0], BubbleWidget)

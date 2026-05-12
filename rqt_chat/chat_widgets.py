@@ -51,6 +51,35 @@ class ContentWidget(QWidget):
         painter.fillPath(path, QColor(self.bg_color))
 
 
+class SenderLabelWidget(QWidget):
+    """Tiny header row showing who sent the next bubble."""
+
+    def __init__(self, sender, align_right=False, parent=None):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.sender = sender
+        self.align_right = align_right
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(14, 2, 14, 0)
+
+        label = QLabel(sender)
+        font = QFont()
+        font.setPointSize(8)
+        label.setFont(font)
+        label.setStyleSheet('color: #7f8c8d; background-color: transparent;')
+
+        if align_right:
+            layout.addStretch(1)
+            layout.addWidget(label)
+        else:
+            layout.addWidget(label)
+            layout.addStretch(1)
+
+    def updateContentWidth(self):
+        pass
+
+
 class BubbleWidget(QWidget):
     def __init__(self, text, align_right=False, bg_color='#ffffff', width_percent=70, parent=None):
         super().__init__(parent)
@@ -181,6 +210,7 @@ class ChatListWidget(QListWidget):
 
         self.display_intents = False
         self.last_processing_item = None
+        self._last_sender = None
 
         # Set up resize handling
         self.resizeTimer = QTimer(self)
@@ -205,10 +235,16 @@ class ChatListWidget(QListWidget):
         QTimer.singleShot(10, self.updateItemSizes)
         return item
 
-    def addChatItem(self, text, align_right=False, bg_color='#3498db', icon=None):
+    def addChatItem(self, text, sender=None, align_right=False,
+                    bg_color='#3498db', icon=None):
         if self.last_processing_item:
             self.removeWidget(self.last_processing_item)
             self.last_processing_item = None
+        # Only show the sender header when the speaker actually changes —
+        # consecutive bubbles from the same sender stay visually grouped.
+        if sender is not None and sender != self._last_sender:
+            self._add_row(SenderLabelWidget(sender, align_right=align_right))
+            self._last_sender = sender
         return self._add_row(BubbleWidget(text, align_right, bg_color))
 
     def addIntentItem(self, msg):
