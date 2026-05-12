@@ -68,7 +68,7 @@ def test_chat_widget_builds_with_default_tab(chat_widget):
     assert pane.msgHistory.count() == 0
 
 
-def test_intent_and_robot_msg_route_to_active_pane(chat_widget):
+def test_intent_routes_to_active_pane(chat_widget):
     from hri_actions_msgs.msg import Intent
 
     pane = chat_widget._active_pane()
@@ -76,8 +76,7 @@ def test_intent_and_robot_msg_route_to_active_pane(chat_widget):
     intent.intent = 'greet'
     intent.data = ''
     chat_widget.intent_received.emit(intent)
-    chat_widget.robot_msg_received.emit('hello human')
-    assert pane.msgHistory.count() == 2
+    assert pane.msgHistory.count() == 1
 
 
 def test_default_tab_has_no_close_button(chat_widget):
@@ -234,6 +233,109 @@ def test_set_group_id_rejects_unknown(chat_widget):
     pane = chat_widget._active_pane()
     with pytest.raises(ValueError):
         pane.set_group_id('group_e')
+
+
+# ---- Say routing ---------------------------------------------------------
+
+
+def _msg_count(pane):
+    return pane.msgHistory.count()
+
+
+def test_say_routes_to_matching_person(chat_widget):
+    chat_widget._add_pane('alice')
+    chat_widget._add_pane('bob')
+    chat_widget.say_received.emit('hi alice', 'alice', '')
+    panes = {p.speaker_id: p for p in chat_widget._all_panes()}
+    assert _msg_count(panes['alice']) == 1
+    assert _msg_count(panes['bob']) == 0
+    assert _msg_count(panes['anonymous_speaker']) == 0
+
+
+def test_say_creates_pane_for_unknown_person(chat_widget):
+    before = {p.speaker_id for p in chat_widget._all_panes()}
+    chat_widget.say_received.emit('hello carol', 'carol', '')
+    after = {p.speaker_id for p in chat_widget._all_panes()}
+    assert 'carol' in after - before
+    new_pane = next(p for p in chat_widget._all_panes() if p.speaker_id == 'carol')
+    assert _msg_count(new_pane) == 1
+
+
+def test_say_drops_invalid_person_id(chat_widget):
+    chat_widget.say_received.emit('hi', 'bad name with spaces', '')
+    assert {p.speaker_id for p in chat_widget._all_panes()} == {'anonymous_speaker'}
+    assert _msg_count(chat_widget._active_pane()) == 0
+
+
+def test_say_broadcasts_within_group(chat_widget):
+    chat_widget._add_pane('alice')
+    chat_widget._add_pane('bob')
+    chat_widget._add_pane('carol')
+    chat_widget._set_pane_group(1, 'group_a')  # alice
+    chat_widget._set_pane_group(2, 'group_a')  # bob
+    # carol stays Individual
+    chat_widget.say_received.emit('team!', '', 'group_a')
+    panes = {p.speaker_id: p for p in chat_widget._all_panes()}
+    assert _msg_count(panes['alice']) == 1
+    assert _msg_count(panes['bob']) == 1
+    assert _msg_count(panes['carol']) == 0
+    assert _msg_count(panes['anonymous_speaker']) == 0
+
+
+def test_say_group_takes_precedence_over_person(chat_widget):
+    chat_widget._add_pane('alice')
+    chat_widget._add_pane('bob')
+    chat_widget._set_pane_group(1, 'group_a')  # alice
+    # group_id set, person_id also set: group wins.
+    chat_widget.say_received.emit('hi', 'bob', 'group_a')
+    panes = {p.speaker_id: p for p in chat_widget._all_panes()}
+    assert _msg_count(panes['alice']) == 1
+    assert _msg_count(panes['bob']) == 0
+
+
+def test_say_rejects_unknown_group(chat_widget):
+    from communication_skills.action import Say
+    from rclpy.action import GoalResponse
+
+    chat_widget._add_pane('alice')
+    # group_b has no members.
+    req = Say.Goal()
+    req.group_id = 'group_b'
+    assert chat_widget._goal_cb(req) == GoalResponse.REJECT
+
+    # Bogus group name.
+    req.group_id = 'group_z'
+    assert chat_widget._goal_cb(req) == GoalResponse.REJECT
+
+
+def test_say_accepts_populated_group(chat_widget):
+    from communication_skills.action import Say
+    from rclpy.action import GoalResponse
+
+    chat_widget._add_pane('alice')
+    chat_widget._set_pane_group(1, 'group_a')
+    req = Say.Goal()
+    req.group_id = 'group_a'
+    assert chat_widget._goal_cb(req) == GoalResponse.ACCEPT
+
+
+def test_say_accepts_when_no_group_targeted(chat_widget):
+    from communication_skills.action import Say
+    from rclpy.action import GoalResponse
+
+    req = Say.Goal()
+    req.person_id = 'someone'
+    assert chat_widget._goal_cb(req) == GoalResponse.ACCEPT
+    req2 = Say.Goal()
+    assert chat_widget._goal_cb(req2) == GoalResponse.ACCEPT
+
+
+def test_say_broadcasts_when_both_fields_empty(chat_widget):
+    chat_widget._add_pane('alice')
+    chat_widget._add_pane('bob')
+    chat_widget.say_received.emit('hello everyone', '', '')
+    for pane in chat_widget._all_panes():
+        assert _msg_count(pane) == 1
 
 
 def test_publishes_group_to_ros_topic(chat_widget, ros_node):

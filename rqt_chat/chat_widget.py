@@ -18,6 +18,7 @@ import re
 import time
 
 from ament_index_python import get_resource
+from communication_skills.action import Say
 from hri_actions_msgs.msg import Intent
 from hri_msgs.msg import Group, IdsList
 from python_qt_binding import loadUi
@@ -33,9 +34,8 @@ from python_qt_binding.QtWidgets import (
     QTabWidget,
     QWidget,
 )
-from rclpy.action import ActionServer
+from rclpy.action import ActionServer, GoalResponse
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile
-from tts_msgs.action import TTS
 
 from .chat_pane import ChatPane, GROUP_COLORS, GROUP_IDS
 
@@ -52,7 +52,8 @@ class ChatWidget(QWidget):
     # Cross-thread signals: ROS callbacks run in the rclpy executor thread
     # and emit these; Qt's queued connection delivers them on the GUI thread.
     intent_received = pyqtSignal(Intent)
-    robot_msg_received = pyqtSignal(str)
+    # (text, person_id, group_id) per the Say action request.
+    say_received = pyqtSignal(str, str, str)
 
     def __init__(self, node, plugin):
         super().__init__()
@@ -88,7 +89,7 @@ class ChatWidget(QWidget):
         tab_bar.customContextMenuRequested.connect(self._on_tab_context_menu)
 
         self.intent_received.connect(self._on_intent_received)
-        self.robot_msg_received.connect(self._on_robot_msg_received)
+        self.say_received.connect(self._on_say_received)
 
     def _init_ros(self):
         latching_qos = QoSProfile(
@@ -108,7 +109,8 @@ class ChatWidget(QWidget):
             Intent, '/intents',
             self._on_intent_msg, 1)
         self._action_server = ActionServer(
-            self._node, TTS, '/tts_engine/tts', self._say_cb)
+            self._node, Say, '/skill/say', self._say_cb,
+            goal_callback=self._goal_cb)
 
     # ---- Pane management -------------------------------------------------
 
@@ -297,24 +299,70 @@ class ChatWidget(QWidget):
     def _on_intent_received(self, msg):
         self._active_pane().display_intent(msg)
 
-    def _on_robot_msg_received(self, text):
-        self._active_pane().display_robot_msg(text)
+    def _on_say_received(self, text, person_id, group_id):
+        for pane in self._route_say(person_id, group_id):
+            pane.display_robot_msg(text)
+
+    def _goal_cb(self, goal_request):
+        """
+        Pre-acceptance check: reject Say goals targeting an unknown/empty group.
+
+        Per communication_skills/Say, group_id takes precedence over
+        person_id; an empty group can't be expanded (we'd have no person
+        list), so the caller is told upfront rather than the goal silently
+        succeeding with no output.
+        """
+        gid = goal_request.group_id
+        if gid and not self._group_has_members(gid):
+            self._node.get_logger().warn(
+                f"Say rejected: unknown or empty group '{gid}'.")
+            return GoalResponse.REJECT
+        return GoalResponse.ACCEPT
+
+    def _group_has_members(self, group_id):
+        if group_id not in GROUP_IDS:
+            return False
+        return any(p.group_id == group_id for p in self._all_panes())
+
+    def _route_say(self, person_id, group_id):
+        """
+        Resolve an accepted Say request's target panes.
+
+        group_id takes precedence over person_id. An unknown person_id
+        auto-creates a pane; both empty broadcasts to every open pane.
+        Unknown/empty groups are rejected upstream in _goal_cb.
+        """
+        if group_id:
+            return [p for p in self._all_panes() if p.group_id == group_id]
+        if person_id:
+            for pane in self._all_panes():
+                if pane.speaker_id == person_id:
+                    return [pane]
+            if self._validate_speaker_id(person_id) is not None:
+                self._node.get_logger().warn(
+                    f"Say targets invalid person_id '{person_id}'; dropping.")
+                return []
+            pane = self._add_pane(person_id)
+            self._publish_speaker_list()
+            return [pane]
+        return list(self._all_panes())
 
     def _say_cb(self, goal_handle):
-        # Process robot response
-        txt = goal_handle.request.input
-        self.robot_msg_received.emit(txt)
+        req = goal_handle.request
+        self.say_received.emit(req.input, req.person_id, req.group_id)
 
-        for word in txt.split():
-            feedback = TTS.Feedback()
-            feedback.word = word
+        # Say wraps the payloads in std_skills/Result and std_skills/Feedback,
+        # exposed as nested 'result' and 'feedback' attributes.
+        for word in req.input.split():
+            feedback = Say.Feedback()
+            feedback.feedback.data_str = word
             goal_handle.publish_feedback(feedback)
             self._node.get_logger().info(f'Robot saying <{word}>...')
             time.sleep(0.3)
 
-        # Action success
         self._node.get_logger().info('Robot done speaking!')
         goal_handle.succeed()
-        result = TTS.Result()
-        result.error_msg = ''
+        result = Say.Result()
+        result.result.error_code = 0
+        result.result.error_msg = ''
         return result
